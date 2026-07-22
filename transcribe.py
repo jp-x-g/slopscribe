@@ -325,30 +325,49 @@ def run_all(inputs, outdir, formats, args, stop):
             segments, dur, stop, progress_path=prog_path,
             progress_words=args.progress_words,
             verbose=args.verbose, live_path=live_path)
+        elapsed = time.time() - t
+
+        if interrupted:
+            # Interrupted mid-file: do NOT write a final .txt. skip-existing keys on
+            # .txt, so a partial .txt would make the next run skip the rest of the
+            # file. Stash what we decoded in <name>-progress.txt (which skip ignores)
+            # so the rerun re-transcribes the whole thing.
+            if prog_path:
+                try:
+                    prog_path.write_text(
+                        " ".join(s.text.strip() for s in segs) + "\n", encoding="utf-8")
+                except OSError:
+                    pass
+            # if --verbose was live-writing the real .txt, drop that partial too
+            if live_path and live_path.exists():
+                try:
+                    live_path.unlink()
+                except OSError:
+                    pass
+            where = prog_path.name if prog_path else "(nowhere: --no-progress-file)"
+            print(f"    {info.language} · {len(segs)} segments so far · PARTIAL kept "
+                  f"in {where}, .txt NOT written", file=sys.stderr)
+            print("^C — stopped. Rerun to transcribe this file from scratch.",
+                  file=sys.stderr)
+            return
+
         written, segs = write_outputs(src, segs, info, outdir, formats,
                                       raw_lines=args.raw_lines)
 
         # final .txt now exists and supersedes the checkpoint — drop it.
-        # (if the process was hard-killed mid-file we never get here, so the
-        #  checkpoint survives as the only record — which is the point.)
         if prog_path and "txt" in formats:
             try:
                 prog_path.unlink(missing_ok=True)
             except OSError:
                 pass
 
-        elapsed = time.time() - t
         speed = (dur / elapsed) if elapsed else 0
-        tag = " (PARTIAL — interrupted)" if interrupted else ""
         print(f"    {info.language} · {dur:.0f}s audio in {elapsed:.0f}s "
-              f"({speed:.1f}x) · {len(segs)} segments{tag}", file=sys.stderr)
+              f"({speed:.1f}x) · {len(segs)} segments", file=sys.stderr)
         for w in written:
             print(f"    -> {w}", file=sys.stderr)
         last_elapsed = elapsed
         print(file=sys.stderr)
-        if interrupted:
-            print("^C — stopped. Saved the partial transcript above.", file=sys.stderr)
-            return
 
     print(f"Done  ·  {len(inputs)} file(s) in {fmt_dur(time.time() - prog_t0)} total",
           file=sys.stderr)
