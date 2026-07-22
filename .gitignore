@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Virtualenv
+.venv/
+venv/
+
+# Local scratch / generated output
+all-memos-length.txt
+*.srt
+*.vtt
+*.json
+*.txt
+
+# Keep this repo's own text docs if you add them, but transcripts are noise
+!requirements.txt

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# thin launcher: runs transcribe.py inside its own venv
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec "$DIR/.venv/bin/python" "$DIR/transcribe.py" "$@"
