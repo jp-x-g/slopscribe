@@ -83,14 +83,13 @@ def consume_with_progress(segments, total, stop, progress_path=None,
     ~progress_words words (or every progress_frac of the audio), so you can peek at
     partial output mid-run and keep something if the process is hard-killed.
     If `verbose` > 0 and `live_path` is set, the growing transcript is rewritten to
-    live_path every `verbose` words (verbose=1 => after every word) so you can
-    tail -f the real output file — needs word_timestamps=True upstream."""
+    live_path every `verbose` words so you can tail -f the real output file."""
     segs = []
     interrupted = False
     width = 32
     words_since = 0
     last_frac = 0.0
-    live_words = []   # flat list of word chunks for the --verbose live file
+    live_words = []   # flat list of segment chunks for the --verbose live file
     live_since = 0
 
     def flush_progress():
@@ -123,21 +122,13 @@ def consume_with_progress(segments, total, stop, progress_path=None,
             sys.stderr.flush()
 
             # --verbose: stream the growing transcript to the real output file
+            # (segment granularity — flush once >= `verbose` new words have landed)
             if verbose and live_path:
-                words = getattr(s, "words", None)
-                if words:  # word_timestamps on: flush at true word granularity
-                    for w in words:
-                        live_words.append(w.word)  # includes its leading space
-                        live_since += 1
-                        if live_since >= verbose:
-                            flush_live()
-                            live_since = 0
-                else:      # no word timings: fall back to whole-segment chunks
-                    live_words.append(" " + s.text.strip())
-                    live_since += len(s.text.split())
-                    if live_since >= verbose:
-                        flush_live()
-                        live_since = 0
+                live_words.append(" " + s.text.strip())
+                live_since += len(s.text.split())
+                if live_since >= verbose:
+                    flush_live()
+                    live_since = 0
 
             if progress_path:
                 words_since += len(s.text.split())
@@ -220,11 +211,9 @@ def main():
                     help="txt: one line per segment (default: flow into prose)")
     ap.add_argument("--overwrite", action="store_true",
                     help="re-transcribe files even if a .txt already exists (default: skip them)")
-    ap.add_argument("--no-condition-prev", action="store_true",
-                    help="don't condition on previous text (kills stubborn repetition loops)")
     ap.add_argument("--verbose", type=int, default=0, metavar="N",
-                    help="live-write the real .txt every N words as it transcribes "
-                         "(1 = every word); tail -f it to watch. Enables word timestamps.")
+                    help="live-write the real .txt every N words as it transcribes; "
+                         "tail -f it to watch (segment granularity)")
     args = ap.parse_args()
 
     formats = {"txt", "srt", "vtt", "json"} if args.format == "all" \
@@ -312,14 +301,14 @@ def run_all(inputs, outdir, formats, args, stop):
               f"(total {fmt_dur(time.time() - prog_t0)} · last file {last_str})",
               file=sys.stderr, flush=True)
         t = time.time()
+        # --- transcription core: original, untouched. leave this alone. ---
         segments, info = model.transcribe(
             str(src),
             language=args.lang,
             vad_filter=not args.no_vad,
             beam_size=5,
-            condition_on_previous_text=not args.no_condition_prev,
-            word_timestamps=args.verbose > 0,  # needed for --verbose word streaming
         )
+        # -----------------------------------------------------------------
         dur = getattr(info, "duration", 0) or 0
 
         obase = (outdir / src.stem) if outdir else src.with_suffix("")
@@ -347,6 +336,7 @@ def run_all(inputs, outdir, formats, args, stop):
                 prog_path.unlink(missing_ok=True)
             except OSError:
                 pass
+
         elapsed = time.time() - t
         speed = (dur / elapsed) if elapsed else 0
         tag = " (PARTIAL — interrupted)" if interrupted else ""
